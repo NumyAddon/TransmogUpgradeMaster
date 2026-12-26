@@ -45,6 +45,7 @@ local tests = {
         seasonLink = {
             [constants.seasons.MN_S1] = "|cnIQ4:|Hitem:249278::::::::80:577::5:1:3524:1:28:3606:::::|h[Alnscorned Spire]|h|r",
             [constants.seasons.MN_S2] = "|cnIQ4:|Hitem:268215::::::::90:255::5:1:3524:1:28:7363:::::|h[Abyssal Broodfiend's Bardiche]|h|r",
+            [constants.seasons.MN_S3] = "|cnIQ4:|Hitem:282540::::::::90:577::5:1:3524:1:28:7368:::::|h[Orderforged Guisarme]|h|r",
         },
         classID = constants.classes.MONK,
         expected = {

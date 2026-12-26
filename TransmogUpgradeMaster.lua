@@ -4,7 +4,7 @@ local ns = select(2, ...);
 
 --- @class TransmogUpgradeMaster
 local TUM = {}
-TransmogUpgradeMaster = TUM
+_G.TransmogUpgradeMaster = TUM
 --@debug@
 _G.TUM = TUM
 --@end-debug@
@@ -560,9 +560,9 @@ function TUM:IsAppearanceMissing(itemLink, classID, debugLines, tooltipData)
         local catalystCollected, catalystUpgradeCollected
         local playerSets = self:GetSetsForClass(classID, seasonID)
         if playerSets then
-            catalystCollected = self:IsSetItemCollected(playerSets[currentTier], itemSlot)
+            catalystCollected = self:IsSetItemCollected(seasonID or self.currentSeason, playerSets[currentTier], itemSlot)
             if result.canUpgrade then
-                catalystUpgradeCollected = self:IsSetItemCollected(playerSets[currentTier + 1], itemSlot)
+                catalystUpgradeCollected = self:IsSetItemCollected(seasonID or self.currentSeason, playerSets[currentTier + 1], itemSlot)
             end
         else
             catalystCollected = self:IsCatalystItemCollected(seasonID, classID, itemSlot, currentTier)
@@ -589,7 +589,7 @@ function TUM:IsAppearanceMissing(itemLink, classID, debugLines, tooltipData)
     if isCatalysed and relatedSets and result.canUpgrade then
         local nextSetID = relatedSets[currentTier + 1]
         if nextSetID then
-            upgradeCollected = self:IsSetItemCollected(nextSetID, itemSlot)
+            upgradeCollected = self:IsSetItemCollected(seasonID or self.currentSeason, nextSetID, itemSlot)
         end
     elseif result.canUpgrade then
         local sourceIDs = self:GetSourceIDsForItemID(itemID)
@@ -820,12 +820,13 @@ function TUM:IsCatalystItemCollected(seasonID, classID, slot, tier)
     return self:IsSourceIDCollected(sourceIDs[tier])
 end
 
+--- @param seasonID TUM_Season
 --- @param transmogSetID number
 --- @param slot number # Enum.InventoryType
 --- @return boolean|nil|TUM_LearnedFromOtherItem
-function TUM:IsSetItemCollected(transmogSetID, slot)
-    if self.setSourceIDs[transmogSetID] then
-        local sourceID = self.setSourceIDs[transmogSetID][slot]
+function TUM:IsSetItemCollected(seasonID, transmogSetID, slot)
+    if self.setSourceIDs[seasonID] and self.setSourceIDs[seasonID][transmogSetID] then
+        local sourceID = self.setSourceIDs[seasonID][transmogSetID][slot]
 
         return sourceID and self:IsSourceIDCollected(sourceID) or false
     end
