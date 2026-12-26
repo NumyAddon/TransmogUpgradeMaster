@@ -21,9 +21,17 @@
 --- @field locationContainer string
 --- @field upgradeLevel number # upgrade track level, 1-6/8
 --- @field maxUpgradeLevel number # 6 or 8
+--- @field trackString string? # localized upgrade track name, only set for todo list entries
 --- @field distance number # 0 = same character, 100+ = warband bank, 1000 = different character.
 
 --- @class TUM_UI_TodoList_ElementFrame: Button
+
+--- @class TUM_UI_TodoList_HeaderEntry
+--- @field isHeader true
+--- @field tier TUM_Tier
+--- @field text string
+--- @field count number
+--- @field collapsed boolean
 
 --- @class TUM_AppearanceMissingResult
 --- @field canCatalyse boolean? # whether the item can be catalysed; if false, the catalystAppearanceMissing values will be nil

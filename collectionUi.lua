@@ -16,8 +16,19 @@ local OK_MARKUP = "|TInterface\\RaidFrame\\ReadyCheck-Ready:0|t"
 local NOK_MARKUP = "|TInterface\\RaidFrame\\ReadyCheck-NotReady:0|t"
 local OTHER_MARKUP = CreateAtlasMarkup('QuestRepeatableTurnin', 14, 16)
 
+local TODO_LIST_ROW_HEIGHT = 20;
+local TODO_LIST_HEADER_HEIGHT = 26;
+
 local playerClassFile, playerClassID = select(2, UnitClass('player'));
 local playerFullName;
+
+--- @param setID number
+local function printSetLink(setID)
+    local setInfo = C_TransmogSets.GetSetInfo(setID);
+    if not setInfo or not setInfo.name then return; end
+
+    print('|cff33ff99Transmog Upgrade Master|r', ('|cffff80ff|Htransmogset:%d|h[%s]|h|r'):format(setID, setInfo.name));
+end
 
 --- @class TransmogUpgradeMaster_CollectionUI: Frame, ButtonFrameTemplate
 local UI = CreateFrame('Frame', 'TransmogUpgradeMaster_CollectionUI', UIParent, 'ButtonFrameTemplate');
@@ -55,6 +66,26 @@ function UI:InitSeason(currentSeasonID)
 
     self.currentCurrencyID = data.currency[currentSeasonID] or 0;
     self.Currency:UpdateText();
+end
+
+--- @param button "left"|"middle"|"right"|"scroll"
+--- @param size number? # target height
+--- @return string
+function UI:MakeMouseClickMarkup(button, size)
+    local file = [[Interface\AddOns\TransmogUpgradeMaster\media\mouse-buttons]];
+    local fileWidth, fileHeight = 98, 28;
+    local segments = {
+        left = { offset = 0, width = 22 },
+        middle = { offset = 22, width = 22 },
+        right = { offset = 44, width = 22 },
+        scroll = { offset = 66, width = 32 }, -- includes arrows on the side
+    };
+
+    local segment = assert(segments[button], 'Incorrect button passed');
+    local height, top, bottom = size or 18, 0, 1;
+    local width = (segment.width / fileHeight) * height;
+
+    return CreateTextureMarkup(file, fileWidth, fileHeight, width, height, segment.offset / fileWidth, (segment.offset + segment.width) / fileWidth, top, bottom);
 end
 
 function UI:BuildUI()
@@ -138,6 +169,11 @@ function UI:BuildUI()
         end);
     end
 
+    --- @param tooltip GameTooltip
+    local function addScrollInstruction(tooltip)
+        GameTooltip_AddInstructionLine(tooltip, self:MakeMouseClickMarkup('scroll') .. ' Scroll to change selection');
+    end
+
     local classDropdown = CreateFrame('DropdownButton', nil, self, 'WowStyle1DropdownTemplate');
     self.ClassDropdown = classDropdown;
     do
@@ -191,6 +227,7 @@ function UI:BuildUI()
                 end
             end
         end);
+        classDropdown:SetTooltip(addScrollInstruction);
         classDropdown:PickClass(UI.selectedClass);
     end
 
@@ -222,7 +259,7 @@ function UI:BuildUI()
             for seasonID, _ in pairs(constants.seasonNames) do
                 table.insert(orderedSeasonIDs, seasonID);
             end
-            table.sort(orderedSeasonIDs);
+            table.sort(orderedSeasonIDs, function(a, b) return a > b; end);
             for _, seasonID in ipairs(orderedSeasonIDs) do
                 rootDescription:CreateRadio(
                     constants.seasonNames[seasonID],
@@ -232,6 +269,7 @@ function UI:BuildUI()
                 );
             end
         end);
+        seasonDropdown:SetTooltip(addScrollInstruction);
         seasonDropdown:PickSeason(UI.selectedSeason);
     end
 
@@ -370,6 +408,13 @@ function UI:BuildUI()
                         inspectButton:SetScript('OnEnter', function()
                             GameTooltip:SetOwner(inspectButton, 'ANCHOR_CURSOR_RIGHT');
                             GameTooltip:AddLine('View set in Dressing Room');
+                            local setIDs = TUM:GetSetsForClass(UI.selectedClass, UI.selectedSeason);
+                            local setID = setIDs and setIDs[inspectButton.tier];
+                            local setInfo = setID and C_TransmogSets.GetSetInfo(setID);
+                            if setInfo and setInfo.name then
+                                GameTooltip_AddHighlightLine(GameTooltip, setInfo.name);
+                                GameTooltip_AddInstructionLine(GameTooltip, 'Shift-click to link the set in chat');
+                            end
                             if InCombatLockdown() then
                                 GameTooltip_AddErrorLine(GameTooltip, 'You cannot open the Dressing Room while in combat');
                             end
@@ -382,6 +427,16 @@ function UI:BuildUI()
                             GameTooltip:Hide();
                         end);
                         inspectButton:SetScript('PreClick', function()
+                            if IsShiftKeyDown() then
+                                inspectButton:SetAttribute('macrotext', '');
+                                local setIDs = TUM:GetSetsForClass(UI.selectedClass, UI.selectedSeason);
+                                local setID = setIDs and setIDs[inspectButton.tier];
+                                if setID then
+                                    printSetLink(setID);
+                                end
+
+                                return;
+                            end
                             if InCombatLockdown() then
                                 return;
                             end
@@ -634,17 +689,37 @@ function UI:BuildUI()
 
         local scrollView = CreateScrollBoxListLinearView();
         do
-            scrollView:SetElementExtent(20); -- Fixed height for each row; required as we're not using XML.
-            scrollView:SetElementInitializer("Button", function(frame, entry)
+            local function initHeader(frame, entry)
+                todoList:InitTodoListHeader(frame, entry);
+            end
+            local function initRow(frame, entry)
                 todoList:InitTodoListEntry(frame, entry);
+            end
+
+            -- headers and rows differ in height, and rows have no template to read their height from
+            scrollView:SetElementExtentCalculator(function(_, entry)
+                return entry.isHeader and TODO_LIST_HEADER_HEIGHT or TODO_LIST_ROW_HEIGHT;
+            end);
+            scrollView:SetElementFactory(function(factory, entry)
+                if entry.isHeader then
+                    factory('ListHeaderThreeSliceTemplate', initHeader);
+                else
+                    factory('Button', initRow);
+                end
             end);
         end
 
         ScrollUtil.InitScrollBoxWithScrollBar(scrollbox, scrollbar, scrollView);
 
         --- @param dataProvider DataProviderMixin
-        function todoList:SetDataProvider(dataProvider)
-            scrollbox:SetDataProvider(dataProvider);
+        --- @param retainScrollPosition boolean?
+        function todoList:SetDataProvider(dataProvider, retainScrollPosition)
+            -- the ScrollBox keeps a scroll percentage, which moves the view when the content height changes
+            local scrollOffset = scrollbox:GetDerivedScrollOffset();
+            scrollbox:SetDataProvider(dataProvider, retainScrollPosition);
+            if retainScrollPosition then
+                scrollbox:ScrollToOffset(scrollOffset, ScrollBoxConstants.NoScrollInterpolation);
+            end
         end
 
         local toggleTodoListButton = CreateFrame("Button", nil, self, "WowStyle2IconButtonTemplate");
@@ -722,6 +797,7 @@ function UI:CreateOutfitSlashCommand(tier)
         end
     end
     itemTransmogInfoList[INVSLOT_MAINHAND] = ItemUtil.CreateItemTransmogInfo(4231); -- Knuckleduster, smallest I could find
+    itemTransmogInfoList[INVSLOT_RANGED] = nil; -- TransmogSlotOrder includes the ranged slot, which makes the command 18 values; /customset expects 17
 
     return TransmogUtil.CreateCustomSetSlashCommand(itemTransmogInfoList);
 end
@@ -812,22 +888,85 @@ function TodoList:OnUpdate()
     end
     if self.deferNewResult then
         self.deferNewResult = false;
+        local resetScrollPosition = self.resetScrollPosition;
+        self.resetScrollPosition = nil;
 
-        local dataProvider = CreateDataProvider(self.results)
-        dataProvider:SetSortComparator(function(entryA, entryB)
-            if entryA.distance ~= entryB.distance then
-                return entryA.distance < entryB.distance;
-            end
-            if entryA.location ~= entryB.location then
-                return entryA.location < entryB.location;
-            end
-            if entryA.upgradeLevel ~= entryB.upgradeLevel then
-                return entryA.upgradeLevel > entryB.upgradeLevel;
-            end
-            return entryA.itemLink < entryB.itemLink;
-        end);
-        self:SetDataProvider(dataProvider);
+        self:SetDataProvider(CreateDataProvider(self:BuildListEntries()), not resetScrollPosition);
     end
+end
+
+--- @param entryA TUM_UI_ResultData
+--- @param entryB TUM_UI_ResultData
+local function compareTodoEntries(entryA, entryB)
+    if entryA.distance ~= entryB.distance then
+        return entryA.distance < entryB.distance;
+    end
+    if entryA.location ~= entryB.location then
+        return entryA.location < entryB.location;
+    end
+    if entryA.upgradeLevel ~= entryB.upgradeLevel then
+        return entryA.upgradeLevel > entryB.upgradeLevel;
+    end
+    return entryA.itemLink < entryB.itemLink;
+end
+
+--- Groups the results by upgrade track; every group gets a header, followed by its items unless collapsed.
+--- @return (TUM_UI_ResultData|TUM_UI_TodoList_HeaderEntry)[] entries
+function TodoList:BuildListEntries()
+    --- @type table<TUM_Tier, TUM_UI_ResultData[]>
+    local groups = {};
+    for _, result in ipairs(self.results) do
+        groups[result.tier] = groups[result.tier] or {};
+        tinsert(groups[result.tier], result);
+    end
+
+    local tiers = {};
+    for tier in pairs(groups) do
+        tinsert(tiers, tier);
+    end
+    table.sort(tiers);
+
+    local collapsedTracks = TUM.db.UI_todoListCollapsedTracks;
+    local entries = {};
+    for _, tier in ipairs(tiers) do
+        local group = groups[tier];
+        local collapsed = collapsedTracks[tier] == true;
+        --- @type TUM_UI_TodoList_HeaderEntry
+        local header = {
+            isHeader = true,
+            tier = tier,
+            text = group[1].trackString or UNKNOWN,
+            count = #group,
+            collapsed = collapsed,
+        };
+        tinsert(entries, header);
+        if not collapsed then
+            table.sort(group, compareTodoEntries);
+            for _, result in ipairs(group) do
+                tinsert(entries, result);
+            end
+        end
+    end
+
+    return entries;
+end
+
+--- @param frame ListHeaderThreeSliceTemplate
+--- @param entry TUM_UI_TodoList_HeaderEntry
+function TodoList:InitTodoListHeader(frame, entry)
+    if not frame.TUM_Initialized then
+        frame.TUM_Initialized = true;
+        frame:SetTitleColor(false, NORMAL_FONT_COLOR);
+        frame:SetTitleColor(true, NORMAL_FONT_COLOR);
+    end
+
+    frame:SetHeaderText(('%s (%d)'):format(entry.text, entry.count));
+    frame:UpdateCollapsedState(entry.collapsed);
+    frame:SetClickHandler(function()
+        local collapsedTracks = TUM.db.UI_todoListCollapsedTracks;
+        collapsedTracks[entry.tier] = not entry.collapsed or nil;
+        self.deferNewResult = true;
+    end);
 end
 
 --- @param frame TUM_UI_TodoList_ElementFrame
@@ -1117,6 +1256,7 @@ local function checkUpgradeResult(scanResult)
         distance = distance,
         upgradeLevel = upgradeLevel,
         maxUpgradeLevel = maxUpgradeLevel,
+        trackString = upgradeInfo and upgradeInfo.trackString,
     };
 end
 
@@ -1217,6 +1357,7 @@ function TodoList:UpdateItems()
     self.pending = true;
     self.results = {};
     self.deferNewResult = true;
+    self.resetScrollPosition = true;
     if isSyndicatorLoaded then
         local term = '#transmog upgrade';
         --- @param results SyndicatorSearchResult[]

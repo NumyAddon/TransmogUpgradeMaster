@@ -64,6 +64,8 @@ function TUM_Config:Init()
         UI_treatOtherItemAsCollected = false,
         --- @type boolean
         UI_todoListShown = true,
+        --- @type table<TUM_Tier, boolean> # [tier] = true when that group is collapsed in the todo list; keyed by target tier (= upgrade track tier + 1)
+        UI_todoListCollapsedTracks = {},
     };
     TransmogUpgradeMasterDB = TransmogUpgradeMasterDB or {};
     --- @type TUM_DB
