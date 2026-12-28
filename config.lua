@@ -131,31 +131,68 @@ function TUM_Config:Init()
             showModifierOptions
         );
         do
-            local expandInitializer, isExpanded = Config:MakeExpandableSection("Displayed Classes")
+            local SELECT_ALL = "all";
 
+            local function areAllSelected()
+                for classID = 1, GetNumClasses() do
+                    if not self.db.warbandCatalystClassList[classID] then return false; end
+                end
+
+                return true;
+            end
+
+            local function setAllSelected(selected)
+                for classID = 1, GetNumClasses() do
+                    self.db.warbandCatalystClassList[classID] = selected;
+                end
+            end
+
+            local classDropdown = Config:MakeMultiSelectDropdown(
+                "Displayed Classes",
+                "The tooltip will show the Catalyst information for the selected classes, for warbound or BoE items.",
+                function()
+                    --- @type NumyConfig_MultiSelectOption[]
+                    local options = { { text = "<Select All>", value = SELECT_ALL } };
+                    for classID = 1, GetNumClasses() do
+                        local className, classFile = GetClassInfo(classID);
+                        table.insert(options, { text = RAID_CLASS_COLORS[classFile]:WrapTextInColorCode(className), value = classID });
+                    end
+
+                    return options;
+                end,
+                function(value)
+                    if value == SELECT_ALL then return areAllSelected(); end
+
+                    return self.db.warbandCatalystClassList[value];
+                end,
+                function(value, selected)
+                    if value == SELECT_ALL then
+                        setAllSelected(selected);
+                    else
+                        self.db.warbandCatalystClassList[value] = selected;
+                    end
+                end,
+                function()
+                    if areAllSelected() then return ALL_CLASSES; end
+
+                    local selected = 0;
+                    for classID = 1, GetNumClasses() do
+                        if self.db.warbandCatalystClassList[classID] then
+                            selected = selected + 1;
+                        end
+                    end
+                    if selected == 0 then return GRAY_FONT_COLOR:WrapTextInColorCode(NONE); end
+
+                    return ("%d selected"):format(selected);
+                end,
+                function() setAllSelected(true); end
+            );
             local function isVisible()
                 return self.db.showWarbandCatalystInfoModifierKey ~= self.modifierKeyOptions.never;
             end
-            expandInitializer:AddShownPredicate(isVisible);
-
-            local tooltip = "If checked, the tooltip will show the Catalyst information for %s for warbound or BoE items."
-            for classID = 1, GetNumClasses() do
-                local className, classFile = GetClassInfo(classID);
-                local classColor = RAID_CLASS_COLORS[classFile];
-                local label = "Show " .. classColor:WrapTextInColorCode(className);
-                local classCheckbox = Config:MakeCheckbox(
-                    label,
-                    classID,
-                    tooltip:format(classColor:WrapTextInColorCode(className)),
-                    defaults.warbandCatalystClassList[classID],
-                    self.db.warbandCatalystClassList
-                );
-                classCheckbox:SetParentInitializer(showWarbandInfo, isVisible);
-                classCheckbox:AddShownPredicate(isVisible);
-                classCheckbox:AddShownPredicate(isExpanded);
-            end
+            classDropdown:SetParentInitializer(showWarbandInfo, isVisible);
+            classDropdown:AddShownPredicate(isVisible);
         end
-
 
         Config:MakeHeader("Other Settings");
         local sliderOptions = Settings.CreateSliderOptions(5, 30, 0.5);
